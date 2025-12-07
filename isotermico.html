@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proceso Isotérmico — Jeringa</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background: rgb(210, 255, 210);
+        }
+        canvas {
+            display: block;
+        }
+        .slider-label {
+            position: absolute;
+            color: #3c3c3c;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        input[type="range"] {
+            position: absolute;
+            z-index: 10;
+            -webkit-appearance: none;
+            appearance: none;
+            background: linear-gradient(to right, #667eea 0%, #764ba2 50%, #f093fb 100%);
+            border-radius: 5px;
+            outline: none;
+            cursor: pointer;
+            height: 8px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 22px;
+            height: 22px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+        .checkbox-container {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            z-index: 10;
+        }
+        .checkbox-container input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+        }
+        .checkbox-container label {
+            color: #222;
+            font-weight: bold;
+            font-size: 11pt;
+            cursor: pointer;
+            user-select: none;
+        }
+        .download-btn {
+            position: absolute;
+            padding: 14px 28px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            z-index: 10;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+            transition: all 0.3s ease;
+        }
+        .download-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+        .download-btn:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+<a href="index.html" 
+   style="
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      padding: 6px 12px;
+      background: #667eea;
+      color: white;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 6px;
+      text-decoration: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      z-index: 999;
+   ">
+   ⬅ Menú
+</a>
+
+    <span class="slider-label" id="sliderLabel">Volumen (cm³)</span>
+    <input type="range" id="volumeSlider" min="0" max="1000" value="500" step="1">
+    <div class="checkbox-container" id="checkboxContainer">
+        <input type="checkbox" id="adiabaticCheck">
+        <label for="adiabaticCheck">Aislado (Adiabático)</label>
+    </div>
+    <button class="download-btn" id="downloadBtn">Descargar Datos CSV</button>
+    <canvas id="canvas" width="1200" height="720"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const slider = document.getElementById('volumeSlider');
+        const sliderLabel = document.getElementById('sliderLabel');
+        const adiabaticCheck = document.getElementById('adiabaticCheck');
+        const checkboxContainer = document.getElementById('checkboxContainer');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        const P_atm = 101325.0;
+        const T_constant = 300.0;
+        let T = T_constant;
+        const R = 8.314;
+        const V0 = 2.5e-4;
+        const n = (P_atm * V0) / (R * T_constant);
+        const gamma = 1.4;
+
+        const V_min = V0 * 0.45;
+        const V_max = V0 * 2.2;
+        let V = V0;
+        let V_display = V0;
+        let P = (n * R * T) / V;
+        
+        let W = 0;
+        let Q = 0;
+        let deltaU = 0;
+
+        const Pmin_manometer = (n * R * T_constant) / V_max * 0.3;
+        const Pmax_manometer = (n * R * T_constant) / V_min;
+
+        const particleCount = 220;
+        let particles = [];
+
+        let tubeX = 110, tubeW = 150, tubeTop = 60, tubeH = 510;
+        let tubeInX, tubeInY, tubeInW, tubeInH;
+        let graphX = 580, graphY = 60, graphW = 600, graphH = 360;
+        let dataX, dataY, dataW = 400, dataH = 140;
+        let manometerCenterX, manometerCenterY, manometerRadius = 80;
+        const thermoWidth = 32, thermoHeight = 200, bulbRadius = 18;
+        let thermoX, thermoY;
+
+        function positionUIElements() {
+            const w = canvas.width, h = canvas.height;
+            const sliderW = Math.floor(w * 0.44);
+            const sliderH = 28;
+            const sliderX = (w - sliderW) / 2;
+            const sliderY = h - sliderH - 36;
+            
+            slider.style.left = sliderX + 'px';
+            slider.style.top = sliderY + 'px';
+            slider.style.width = sliderW + 'px';
+            sliderLabel.style.left = (sliderX - 110) + 'px';
+            sliderLabel.style.top = (sliderY + sliderH/2 - 5) + 'px';
+            checkboxContainer.style.left = sliderX + 'px';
+            checkboxContainer.style.top = (sliderY - 36) + 'px';
+            manometerCenterX = sliderX + sliderW + 200;
+            manometerCenterY = sliderY + sliderH / 2 - 150;
+            thermoX = tubeX + tubeW + 60;
+            thermoY = tubeTop + 100;
+            downloadBtn.style.left = (manometerCenterX - 90) + 'px';
+            downloadBtn.style.top = (manometerCenterY + manometerRadius + 30) + 'px';
+        }
+
+        function volumeToSlider(v) {
+            return Math.max(0, Math.min(1, (v - V_min) / (V_max - V_min))) * 1000;
+        }
+
+        function sliderToVolume(s) {
+            return V_min + Math.max(0, Math.min(1, s / 1000)) * (V_max - V_min);
+        }
+
+        function calculateThermodynamics() {
+            if (adiabaticCheck.checked) {
+                const V_ratio = V0 / V;
+                T = T_constant * Math.pow(V_ratio, gamma - 1);
+                deltaU = (n * R / (gamma - 1)) * (T - T_constant);
+                W = deltaU;
+                Q = 0;
+            } else {
+                T = T_constant;
+                W = n * R * T * Math.log(V / V0);
+                Q = W;
+                deltaU = 0;
+            }
+            P = (n * R * T) / V;
+        }
+
+        function initParticles() {
+            const innerMargin = 12;
+            tubeInX = tubeX + innerMargin;
+            tubeInY = tubeTop + innerMargin;
+            tubeInW = Math.max(40, tubeW - innerMargin * 2);
+            tubeInH = Math.max(80, tubeH - innerMargin * 2);
+            particles = [];
+            for (let i = 0; i < particleCount; i++) {
+                const u = Math.random() * 0.9 + 0.05;
+                const v = Math.random() * 0.9 + 0.05;
+                const ang = Math.random() * 2 * Math.PI;
+                const speed = Math.random() * 0.5 + 0.12;
+                particles.push({u, v, vx: speed * Math.cos(ang), vy: speed * Math.sin(ang)});
+            }
+        }
+
+        slider.addEventListener('input', (e) => {
+            V = sliderToVolume(parseInt(e.target.value));
+            calculateThermodynamics();
+        });
+
+        adiabaticCheck.addEventListener('change', calculateThermodynamics);
+
+        downloadBtn.addEventListener('click', () => {
+            const csvData = [['Proceso', adiabaticCheck.checked ? 'Adiabático' : 'Isotérmico'],
+                ['Volumen (m³)', 'Volumen (cm³)', 'Presión (Pa)', 'Presión (kPa)', 'Temperatura (K)', 'Trabajo (J)', 'Calor (J)', 'ΔU (J)']];
+            
+            for (let i = 0; i <= 100; i++) {
+                const v = V_min + (i / 100) * (V_max - V_min);
+                let temp, work, heat, du;
+                if (adiabaticCheck.checked) {
+                    const V_ratio = V0 / v;
+                    temp = T_constant * Math.pow(V_ratio, gamma - 1);
+                    du = (n * R / (gamma - 1)) * (temp - T_constant);
+                    work = du;
+                    heat = 0;
+                } else {
+                    temp = T_constant;
+                    work = n * R * temp * Math.log(v / V0);
+                    heat = work;
+                    du = 0;
+                }
+                const press = (n * R * temp) / v;
+                csvData.push([v.toFixed(8), (v * 1e6).toFixed(4), press.toFixed(4), (press / 1e3).toFixed(4), 
+                    temp.toFixed(4), work.toFixed(6), heat.toFixed(6), du.toFixed(6)]);
+            }
+            
+            const blob = new Blob([csvData.map(row => row.join(',')).join('\n')], {type: 'text/csv;charset=utf-8;'});
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `proceso_${adiabaticCheck.checked ? 'adiabatico' : 'isotermico'}_datos.csv`;
+            link.click();
+        });
+
+        function updateParticles() {
+            const frac = Math.max(0.02, Math.min(0.98, (V_display - V_min) / (V_max - V_min)));
+            const regionH = tubeInH * frac;
+            const bottomY = tubeInY + tubeInH;
+            const topY = bottomY - regionH;
+            const Pcur = (n * R * T) / V_display;
+            const pnorm = Math.max(0.01, Math.min(1.0, (Pcur - (n * R * T) / V_max) / ((n * R * T) / V_min - (n * R * T) / V_max)));
+            const speedScale = 0.4 + 1.6 * pnorm;
+
+            particles.forEach(p => {
+                let x = tubeInX + p.u * tubeInW;
+                let y = topY + p.v * regionH;
+                x += p.vx * speedScale;
+                y += p.vy * speedScale;
+
+                if (x < tubeInX + 2) { x = tubeInX + 2; p.vx = Math.abs(p.vx) * 0.85; }
+                if (x > tubeInX + tubeInW - 2) { x = tubeInX + tubeInW - 2; p.vx = -Math.abs(p.vx) * 0.85; }
+                if (y < topY + 2) { y = topY + 2; p.vy = Math.abs(p.vy) * 0.85; }
+                if (y > bottomY - 2) { y = bottomY - 2; p.vy = -Math.abs(p.vy) * 0.85; }
+
+                p.vx += (Math.random() - 0.5) * 0.04 * pnorm;
+                p.vy += (Math.random() - 0.5) * 0.04 * pnorm;
+                p.u = Math.max(0.01, Math.min(0.99, (x - tubeInX) / tubeInW));
+                p.v = regionH <= 0 ? 0 : Math.max(0.01, Math.min(0.99, (y - topY) / regionH));
+            });
+        }
+
+        function roundRect(ctx, x, y, w, h, r, stroke = false) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.arcTo(x + w, y, x + w, y + r, r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+            ctx.lineTo(x + r, y + h);
+            ctx.arcTo(x, y + h, x, y + h - r, r);
+            ctx.lineTo(x, y + r);
+            ctx.arcTo(x, y, x + r, y, r);
+            ctx.closePath();
+            ctx.fill();
+            if (stroke) ctx.stroke();
+        }
+
+        function drawArrow(x1, y1, x2, y2, color, lineWidth) {
+            const headLength = 10, angle = Math.atan2(y2 - y1, x2 - x1);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lineWidth;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - headLength * Math.cos(angle - Math.PI / 6), y2 - headLength * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(x2 - headLength * Math.cos(angle + Math.PI / 6), y2 - headLength * Math.sin(angle + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawHeatTransferArrows() {
+            const arrowLength = 60, arrowSpacing = 40;
+            const startX = thermoX + thermoWidth + 10;
+            const centerY = thermoY + thermoHeight / 2;
+            
+            // Posición debajo del termómetro
+            const boxW = 200, boxH = 140;
+            const boxX = thermoX + thermoWidth + 10;
+            const boxY = thermoY + 20;
+            
+            if (!adiabaticCheck.checked) {
+                const isCompressing = V < V0;
+                const isExpanding = V > V0;
+                
+                // Dibujar flechas al lado del termómetro
+                if (isCompressing) {
+                    for (let i = 0; i < 3; i++) {
+                        const y = centerY - arrowSpacing + i * arrowSpacing;
+                        drawArrow(startX, y, startX + arrowLength - 20, y, 'rgb(255, 80, 80)', 3);
+                    }
+                } else if (isExpanding) {
+                    for (let i = 0; i < 3; i++) {
+                        const y = centerY - arrowSpacing + i * arrowSpacing;
+                        drawArrow(startX + arrowLength - 20, y, startX, y, 'rgb(80, 150, 255)', 3);
+                    }
+                }
+                
+                // Cuadro explicativo debajo del termómetro
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                ctx.strokeStyle = isCompressing ? 'rgb(200, 40, 40)' : isExpanding ? 'rgb(40, 100, 200)' : 'rgb(100, 100, 100)';
+                ctx.lineWidth = 3;
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
+                ctx.shadowBlur = 8;
+                roundRect(ctx, boxX, boxY, boxW, boxH, 10, true);
+                ctx.shadowBlur = 0;
+                
+                if (isCompressing) {
+                    ctx.fillStyle = 'rgb(200, 40, 40)';
+                    ctx.font = 'bold 13px Arial';
+                    ctx.fillText('COMPRESIÓN', boxX + 12, boxY + 24);
+                    
+                    ctx.fillStyle = 'rgb(60, 60, 60)';
+                    ctx.font = '11px Arial';
+                    ctx.fillText('V < V₀ (volumen disminuye)', boxX + 12, boxY + 46);
+                    ctx.fillText('W < 0 (trabajo sobre gas)', boxX + 12, boxY + 64);
+                    ctx.fillText('Q < 0 (calor SALE)', boxX + 12, boxY + 82);
+                    
+                    ctx.fillStyle = 'rgb(200, 40, 40)';
+                    ctx.font = 'bold 11px Arial';
+                    ctx.fillText('→ Gas CEDE calor', boxX + 12, boxY + 104);
+                    ctx.fillText('→ T constante', boxX + 12, boxY + 124);
+                    
+                } else if (isExpanding) {
+                    ctx.fillStyle = 'rgb(40, 100, 200)';
+                    ctx.font = 'bold 13px Arial';
+                    ctx.fillText('EXPANSIÓN', boxX + 12, boxY + 24);
+                    
+                    ctx.fillStyle = 'rgb(60, 60, 60)';
+                    ctx.font = '11px Arial';
+                    ctx.fillText('V > V₀ (volumen aumenta)', boxX + 12, boxY + 46);
+                    ctx.fillText('W > 0 (gas hace trabajo)', boxX + 12, boxY + 64);
+                    ctx.fillText('Q > 0 (calor ENTRA)', boxX + 12, boxY + 82);
+                    
+                    ctx.fillStyle = 'rgb(40, 100, 200)';
+                    ctx.font = 'bold 11px Arial';
+                    ctx.fillText('→ Gas ABSORBE calor', boxX + 12, boxY + 104);
+                    ctx.fillText('→ T constante', boxX + 12, boxY + 124);
+                } else {
+                    ctx.fillStyle = 'rgb(100, 100, 100)';
+                    ctx.font = 'bold 13px Arial';
+                    ctx.fillText('EQUILIBRIO', boxX + 12, boxY + 24);
+                    
+                    ctx.fillStyle = 'rgb(60, 60, 60)';
+                    ctx.font = '11px Arial';
+                    ctx.fillText('V = V₀ (estado inicial)', boxX + 12, boxY + 50);
+                    ctx.fillText('Sin intercambio', boxX + 12, boxY + 80);
+                    ctx.fillText('de energía', boxX + 12, boxY + 105);
+                }
+            } else {
+                
+                // Cuadro explicativo debajo del termómetro
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                ctx.strokeStyle = 'rgb(200, 40, 40)';
+                ctx.lineWidth = 3;
+                ctx.shadowColor = 'rgba(0, 0, 0, 0.2)';
+                ctx.shadowBlur = 8;
+                roundRect(ctx, boxX, boxY, boxW, boxH, 10, true);
+                ctx.shadowBlur = 0;
+                
+                ctx.fillStyle = 'rgb(200, 40, 40)';
+                ctx.font = 'bold 13px Arial';
+                ctx.fillText('ADIABÁTICO', boxX + 12, boxY + 24);
+                
+                ctx.fillStyle = 'rgb(60, 60, 60)';
+                ctx.font = '11px Arial';
+                ctx.fillText('Sistema AISLADO', boxX + 12, boxY + 48);
+                ctx.fillText('Q = 0 (sin calor)', boxX + 12, boxY + 68);
+                ctx.fillText('W = ΔU', boxX + 12, boxY + 88);
+                
+                ctx.fillStyle = 'rgb(200, 40, 40)';
+                ctx.font = 'bold 11px Arial';
+                if (V < V0) {
+                    ctx.fillText('→ Compresión: T ↑', boxX + 12, boxY + 110);
+                } else if (V > V0) {
+                    ctx.fillText('→ Expansión: T ↓', boxX + 12, boxY + 110);
+                } else {
+                    ctx.fillText('→ T = T₀', boxX + 12, boxY + 110);
+                }
+                ctx.fillText('(energía = trabajo)', boxX + 12, boxY + 130);
+            }
+        }
+
+        function drawSyringe() {
+            const innerMargin = 12;
+            ctx.fillStyle = 'rgba(245, 245, 245, 0.9)';
+            ctx.strokeStyle = 'rgb(60, 60, 60)';
+            ctx.lineWidth = 3;
+            roundRect(ctx, tubeX, tubeTop, tubeW, tubeH, 12, true);
+            const ix = tubeX + innerMargin, iy = tubeTop + innerMargin;
+            const iw = tubeW - innerMargin * 2, ih = tubeH - innerMargin * 2;
+            const grad = ctx.createLinearGradient(ix, iy, ix + iw, iy + ih);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.63)');
+            grad.addColorStop(1, 'rgba(245, 250, 255, 0.47)');
+            ctx.fillStyle = grad;
+            ctx.strokeStyle = 'rgb(160, 160, 180)';
+            ctx.lineWidth = 2;
+            ctx.fillRect(ix, iy, iw, ih);
+            ctx.strokeRect(ix, iy, iw, ih);
+            tubeInX = ix; tubeInY = iy; tubeInW = iw; tubeInH = ih;
+            const nozzleW = tubeW * 0.22, nozzleH = 18;
+            const nx = tubeX + tubeW / 2 - nozzleW / 2, ny = iy - nozzleH;
+            ctx.fillStyle = 'rgb(120, 120, 120)';
+            roundRect(ctx, nx, ny, nozzleW, nozzleH, 4);
+        }
+
+        function drawParticles() {
+            const frac = Math.max(0.02, Math.min(0.98, (V_display - V_min) / (V_max - V_min)));
+            const regionH = tubeInH * frac;
+            const bottomY = tubeInY + tubeInH, topY = bottomY - regionH;
+            const Pcur = (n * R * T) / V_display;
+            const pnorm = Math.max(0, Math.min(1, (Pcur - (n * R * T) / V_max) / ((n * R * T) / V_min - (n * R * T) / V_max)));
+
+            particles.forEach(p => {
+                const x = tubeInX + p.u * tubeInW;
+                const y = topY + p.v * regionH;
+                const rad = 1 + 2 * pnorm;
+                const r = Math.floor(120 * pnorm + 20 * Math.random());
+                const g = Math.floor(200 * (1 - pnorm) + 20 * Math.random());
+                const b = Math.floor(255 * (1 - pnorm) + 20 * Math.random());
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.86)`;
+                ctx.beginPath();
+                ctx.arc(x, y, rad, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawPiston() {
+            const frac = Math.max(0.02, Math.min(0.98, (V_display - V_min) / (V_max - V_min)));
+            const regionH = tubeInH * frac;
+            const bottomY = tubeInY + tubeInH, topY = bottomY - regionH;
+            const pistonH = 16, pistonW = tubeInW + 8;
+            const pistonX = tubeInX - 4, pistonY = topY - pistonH;
+            const grad = ctx.createLinearGradient(pistonX, pistonY, pistonX + pistonW, pistonY + pistonH);
+            grad.addColorStop(0, 'rgb(200, 200, 200)');
+            grad.addColorStop(1, 'rgb(160, 160, 160)');
+            ctx.fillStyle = grad;
+            ctx.strokeStyle = 'rgb(60, 60, 60)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, pistonX, pistonY, pistonW, pistonH, 6, true);
+            const rodW = 8, rodH = pistonY - (tubeTop - 10);
+            const rodX = tubeInX + tubeInW / 2 - rodW / 2, rodY = tubeTop - 10;
+            ctx.fillStyle = 'rgb(170, 170, 170)';
+            ctx.fillRect(rodX, rodY, rodW, rodH);
+        }
+
+        function drawGraduations() {
+            ctx.strokeStyle = 'rgb(90, 90, 90)';
+            ctx.lineWidth = 2;
+            ctx.fillStyle = 'rgb(90, 90, 90)';
+            ctx.font = 'bold 9px Arial';
+            const steps = 10;
+            for (let i = 0; i <= steps; i++) {
+                const y = tubeInY + i * (tubeInH / steps);
+                ctx.beginPath();
+                ctx.moveTo(tubeInX - 2, y);
+                ctx.lineTo(tubeInX + 8, y);
+                ctx.stroke();
+                if (i % 2 === 0) {
+                    const frac = 1 - (i / steps);
+                    const V_at_tick = V_min + frac * (V_max - V_min);
+                    ctx.fillText(Math.floor(V_at_tick * 1e6).toString(), tubeInX - 40, y + 4);
+                }
+            }
+        }
+
+        function drawThermometer() {
+            ctx.fillStyle = 'rgb(230, 230, 230)';
+            ctx.strokeStyle = 'rgb(50, 50, 50)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, thermoX, thermoY, thermoWidth, thermoHeight, 14, true);
+            const bulbCenterX = thermoX + thermoWidth / 2;
+            const bulbCenterY = thermoY + thermoHeight + bulbRadius;
+            ctx.fillStyle = 'rgb(255, 0, 0)';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bulbCenterX, bulbCenterY, bulbRadius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            const T_min_thermo = 200, T_max_thermo = 400;
+            const factor = (T - T_min_thermo) / (T_max_thermo - T_min_thermo);
+            const fillHeight = thermoHeight * Math.max(0, Math.min(1, factor));
+            const fillY = thermoY + thermoHeight - fillHeight;
+            ctx.fillStyle = `rgb(255, ${Math.floor(255 * (1 - Math.max(0, Math.min(1, factor))))}, 0)`;
+            roundRect(ctx, thermoX + 6, fillY, thermoWidth - 12, fillHeight, 10);
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 1.5;
+            ctx.fillStyle = 'black';
+            ctx.font = '9px Arial';
+            const numMarks = 5;
+            for (let i = 0; i < numMarks; i++) {
+                const tVal = Math.floor(T_min_thermo + i * (T_max_thermo - T_min_thermo) / (numMarks - 1));
+                const y = thermoY + thermoHeight - ((tVal - T_min_thermo) / (T_max_thermo - T_min_thermo)) * thermoHeight;
+                ctx.beginPath();
+                ctx.moveTo(thermoX - 4, y);
+                ctx.lineTo(thermoX, y);
+                ctx.stroke();
+                ctx.fillText(`${tVal}K`, thermoX - 38, y + 3);
+            }
+            drawHeatTransferArrows();
+        }
+
+        function drawPVPlot() {
+            const margin = 70;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+            ctx.strokeStyle = 'rgb(120, 120, 120)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, graphX, graphY, graphW, graphH, 8, true);
+            const ax_x0 = graphX + margin, ax_y0 = graphY + graphH - margin;
+            const ax_x1 = graphX + graphW - 30, ax_y1 = graphY + 30;
+            ctx.strokeStyle = 'rgb(40, 40, 40)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(ax_x0, ax_y0);
+            ctx.lineTo(ax_x1, ax_y0);
+            ctx.moveTo(ax_x0, ax_y0);
+            ctx.lineTo(ax_x0, ax_y1);
+            ctx.stroke();
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.font = 'bold 11px Arial';
+            ctx.fillText('V (cm³)', ax_x1 + 5, ax_y0 + 5);
+            ctx.fillText('P (kPa)', ax_x0 - 5, ax_y1 - 10);
+
+            const samples = 600;
+            const V_samples = [], P_samples = [];
+            for (let i = 0; i <= samples; i++) {
+                const v = V_min + (i / samples) * (V_max - V_min);
+                V_samples.push(v);
+                P_samples.push((n * R * T) / v);
+            }
+            const Pmin = Math.min(...P_samples), Pmax = Math.max(...P_samples);
+
+            ctx.font = '9px Arial';
+            ctx.fillStyle = 'rgb(60, 60, 60)';
+            for (let i = 0; i <= 5; i++) {
+                const t = V_min + (i / 5) * (V_max - V_min);
+                const x = ax_x0 + ((t - V_min) / (V_max - V_min)) * (ax_x1 - ax_x0);
+                ctx.strokeStyle = 'rgb(40, 40, 40)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x, ax_y0);
+                ctx.lineTo(x, ax_y0 + 8);
+                ctx.stroke();
+                ctx.strokeStyle = 'rgba(200, 200, 200, 0.5)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(x, ax_y0);
+                ctx.lineTo(x, ax_y1);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillText(Math.floor(t * 1e6).toString(), x - 15, ax_y0 + 22);
+            }
+
+            for (let i = 0; i <= 5; i++) {
+                const p = Pmin + (i / 5) * (Pmax - Pmin);
+                const y = ax_y0 - ((p - Pmin) / (Pmax - Pmin)) * (ax_y0 - ax_y1);
+                ctx.strokeStyle = 'rgb(40, 40, 40)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(ax_x0, y);
+                ctx.lineTo(ax_x0 - 8, y);
+                ctx.stroke();
+                ctx.strokeStyle = 'rgba(200, 200, 200, 0.5)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(ax_x0, y);
+                ctx.lineTo(ax_x1, y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillText((p / 1000).toFixed(1), ax_x0 - 50, y + 4);
+            }
+
+            const points = [];
+            for (let i = 0; i < V_samples.length; i++) {
+                const v = V_samples[i], p = P_samples[i];
+                const x = ax_x0 + ((v - V_min) / (V_max - V_min)) * (ax_x1 - ax_x0);
+                const y = ax_y0 - ((p - Pmin) / (Pmax - Pmin)) * (ax_y0 - ax_y1);
+                points.push({x, y});
+            }
+
+            let idx = 0;
+            for (let i = 0; i < V_samples.length; i++) {
+                if (V_samples[i] <= V_display) idx = i;
+                else break;
+            }
+
+            ctx.strokeStyle = 'rgb(200, 40, 40)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            if (points.length > 0) {
+                ctx.moveTo(points[0].x, points[0].y);
+                for (let i = 1; i <= idx && i < points.length; i++) {
+                    ctx.lineTo(points[i].x, points[i].y);
+                }
+            }
+            ctx.stroke();
+
+            const Vnow = V_display, Pnow = (n * R * T) / Vnow;
+            const xcur = ax_x0 + ((Vnow - V_min) / (V_max - V_min)) * (ax_x1 - ax_x0);
+            const ycur = ax_y0 - ((Pnow - Pmin) / (Pmax - Pmin)) * (ax_y0 - ax_y1);
+
+            ctx.fillStyle = 'rgb(40, 120, 255)';
+            ctx.strokeStyle = 'rgb(30, 80, 200)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(xcur, ycur, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.font = 'bold 10px Arial';
+            ctx.fillText(`P=${(Pnow / 1000).toFixed(2)} kPa`, xcur + 12, ycur - 8);
+            ctx.fillText(`V=${(Vnow * 1e6).toFixed(1)} cm³`, xcur + 12, ycur + 10);
+        }
+
+        function drawDataPanel() {
+            dataX = graphX;
+            dataY = graphY + graphH + 14;
+            
+            // Panel con gradiente
+            const grad = ctx.createLinearGradient(dataX, dataY, dataX, dataY + dataH);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            grad.addColorStop(1, 'rgba(240, 245, 255, 0.98)');
+            ctx.fillStyle = grad;
+            ctx.strokeStyle = 'rgb(100, 120, 180)';
+            ctx.lineWidth = 3;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.1)';
+            ctx.shadowBlur = 8;
+            roundRect(ctx, dataX, dataY, dataW, dataH, 12, true);
+            ctx.shadowBlur = 0;
+            
+            const Pcur = (n * R * T) / V;
+            const processType = adiabaticCheck.checked ? 'Adiabática' : 'Isotérmica';
+            
+            // Título del proceso
+            ctx.fillStyle = adiabaticCheck.checked ? 'rgb(200, 50, 50)' : 'rgb(50, 100, 200)';
+            ctx.font = 'bold 13px Arial';
+            ctx.fillText(`Proceso ${processType}`, dataX + 14, dataY + 22);
+            
+            // Estado inicial marcado
+            ctx.fillStyle = 'rgb(80, 80, 80)';
+            ctx.font = '10px Arial';
+            ctx.fillText(`(Estado inicial: V₀ = ${(V0 * 1e6).toFixed(1)} cm³, T₀ = ${T_constant} K)`, dataX + 14, dataY + 40);
+            
+            // Variables de estado con colores
+            ctx.font = 'bold 11px Arial';
+            
+            ctx.fillStyle = 'rgb(255, 100, 50)';
+            ctx.fillText('Temperatura:', dataX + 14, dataY + 64);
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.fillText(`T = ${T.toFixed(2)} K`, dataX + 110, dataY + 64);
+            
+            ctx.fillStyle = 'rgb(80, 150, 255)';
+            ctx.fillText('Volumen:', dataX + 14, dataY + 86);
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.fillText(`V = ${(V * 1e6).toFixed(2)} cm³`, dataX + 110, dataY + 86);
+            
+            ctx.fillStyle = 'rgb(150, 80, 200)';
+            ctx.fillText('Presión:', dataX + 14, dataY + 108);
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.fillText(`P = ${(Pcur / 1000).toFixed(3)} kPa`, dataX + 110, dataY + 108);
+            
+            ctx.fillStyle = 'rgb(100, 180, 100)';
+            ctx.fillText('Moles:', dataX + 14, dataY + 130);
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.fillText(`n = ${n.toFixed(4)} mol`, dataX + 110, dataY + 130);
+            
+            // Energías con colores
+            ctx.fillStyle = 'rgb(200, 100, 50)';
+            ctx.fillText('Trabajo:', dataX + 220, dataY + 64);
+            ctx.fillStyle = V > V0 ? 'rgb(0, 150, 0)' : 'rgb(200, 0, 0)';
+            ctx.fillText(`W = ${W.toFixed(3)} J`, dataX + 290, dataY + 64);
+            
+            ctx.fillStyle = 'rgb(255, 150, 50)';
+            ctx.fillText('Calor:', dataX + 220, dataY + 86);
+            ctx.fillStyle = Q > 0 ? 'rgb(255, 80, 0)' : Q < 0 ? 'rgb(0, 100, 255)' : 'rgb(100, 100, 100)';
+            ctx.fillText(`Q = ${Q.toFixed(3)} J`, dataX + 290, dataY + 86);
+            
+            ctx.fillStyle = 'rgb(100, 100, 200)';
+            ctx.fillText('E.Interna:', dataX + 220, dataY + 108);
+            ctx.fillStyle = deltaU > 0 ? 'rgb(200, 0, 0)' : deltaU < 0 ? 'rgb(0, 100, 200)' : 'rgb(100, 100, 100)';
+            ctx.fillText(`ΔU = ${deltaU.toFixed(3)} J`, dataX + 290, dataY + 108);
+        }
+
+        function drawManometer() {
+            const cx = manometerCenterX, cy = manometerCenterY, r = manometerRadius;
+            ctx.fillStyle = 'rgb(255, 255, 255)';
+            ctx.strokeStyle = 'rgb(70, 70, 70)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = 'rgb(180, 180, 180)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const steps = 6;
+            ctx.font = '9px Arial';
+            ctx.fillStyle = 'rgb(30, 30, 30)';
+            ctx.strokeStyle = 'rgb(40, 40, 40)';
+            ctx.lineWidth = 2;
+
+            for (let i = 0; i <= steps; i++) {
+                const frac = i / steps;
+                const angle = -120 + frac * 240;
+                const angRad = (angle * Math.PI) / 180;
+                const x1 = cx + Math.cos(angRad) * (r * 0.72);
+                const y1 = cy + Math.sin(angRad) * (r * 0.72);
+                const x2 = cx + Math.cos(angRad) * (r * 0.86);
+                const y2 = cy + Math.sin(angRad) * (r * 0.86);
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+                const lx = cx + Math.cos(angRad) * (r * 0.60);
+                const ly = cy + Math.sin(angRad) * (r * 0.60);
+                const Ptick = Pmin_manometer + frac * (Pmax_manometer - Pmin_manometer);
+                ctx.fillText(Math.floor(Ptick / 1000).toString(), lx - 12, ly + 4);
+            }
+
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            const Pcur = (n * R * T) / V;
+            const fracP = Math.max(0, Math.min(1, (Pcur - Pmin_manometer) / (Pmax_manometer - Pmin_manometer)));
+            const angle = -120 + fracP * 240;
+            const angRad = (angle * Math.PI) / 180;
+            const needleLen = r * 0.72;
+            const xEnd = cx + Math.cos(angRad) * needleLen;
+            const yEnd = cy + Math.sin(angRad) * needleLen;
+
+            ctx.strokeStyle = 'rgb(200, 30, 30)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(xEnd, yEnd);
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgb(20, 20, 20)';
+            ctx.font = '9px Arial';
+            ctx.fillText('kPa', cx - 24, cy + r + 18);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgb(210, 255, 210)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            drawSyringe();
+            drawParticles();
+            drawPiston();
+            drawGraduations();
+            drawPVPlot();
+            drawDataPanel();
+            drawManometer();
+            drawThermometer();
+        }
+
+        function animate() {
+            V_display += (V - V_display) * 0.12;
+            updateParticles();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        positionUIElements();
+        initParticles();
+        slider.value = volumeToSlider(V);
+        animate();
+    </script>
+</body>
+</html>

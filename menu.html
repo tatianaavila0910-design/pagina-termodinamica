@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulaciones de Procesos Termodinámicos</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            padding: 40px 20px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 60px;
+        }
+
+        h1 {
+            color: white;
+            font-size: 3em;
+            font-weight: 700;
+            margin-bottom: 15px;
+            text-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .subtitle {
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 1.2em;
+            font-weight: 300;
+        }
+
+        .cards-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 35px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+            transition: all 0.2s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: #667eea;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .card-icon {
+            width: 70px;
+            height: 70px;
+            margin: 0 auto 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            font-size: 35px;
+            transition: transform 0.2s ease;
+        }
+
+        .card:hover .card-icon {
+            transform: scale(1.05);
+        }
+
+        .card-icon.isobarico {
+            background: #e74c3c;
+        }
+
+        .card-icon.isocorico {
+            background: #f39c12;
+        }
+
+        .card-icon.isotermico {
+            background: #27ae60;
+        }
+
+        .card-title {
+            font-size: 1.8em;
+            font-weight: 700;
+            color: #2c3e50;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+
+        .card-description {
+            color: #7f8c8d;
+            font-size: 1em;
+            line-height: 1.6;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .card-formula {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            font-family: 'Courier New', monospace;
+            font-size: 1.1em;
+            color: #34495e;
+            margin-bottom: 20px;
+            border: 2px solid #e9ecef;
+        }
+
+        .card-properties {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 25px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .property {
+            text-align: center;
+        }
+
+        .property-label {
+            font-size: 0.85em;
+            color: #7f8c8d;
+            margin-bottom: 5px;
+        }
+
+        .property-value {
+            font-size: 1.1em;
+            font-weight: 700;
+            color: #2c3e50;
+        }
+
+        .btn-simulate {
+            width: 100%;
+            padding: 15px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-simulate:hover {
+            background: #5568d3;
+        }
+
+        .btn-simulate:active {
+            transform: scale(0.98);
+        }
+
+        footer {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.8);
+            margin-top: 40px;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Procesos Termodinámicos</h1>
+            <p class="subtitle">Explora las leyes de los gases a través de simulaciones interactivas</p>
+        </header>
+
+        <div class="cards-container">
+
+            <!-- TARJETA ISOBÁRICO -->
+            <div class="card">
+                <div class="card-icon isobarico">🎈</div>
+                <h2 class="card-title">Proceso Isobárico</h2>
+                <p class="card-description">Presión constante - El globo aerostático se expande al aumentar la temperatura</p>
+                <div class="card-formula">P = constante</div>
+                <div class="card-properties">
+                    <div class="property">
+                        <div class="property-label">Relación</div>
+                        <div class="property-value">V ∝ T</div>
+                    </div>
+                    <div class="property">
+                        <div class="property-label">Presión</div>
+                        <div class="property-value">Fija</div>
+                    </div>
+                </div>
+
+                <!-- BOTÓN ARREGLADO -->
+                <button class="btn-simulate" onclick="window.location.href='isobarico.html'">
+                    Iniciar Simulación
+                </button>
+            </div>
+
+            <!-- TARJETA ISOCÓRICO -->
+            <div class="card">
+                <div class="card-icon isocorico">🍲</div>
+                <h2 class="card-title">Proceso Isocórico</h2>
+                <p class="card-description">Volumen constante - La olla a presión aumenta su presión interna al calentarse</p>
+                <div class="card-formula">V = constante</div>
+                <div class="card-properties">
+                    <div class="property">
+                        <div class="property-label">Relación</div>
+                        <div class="property-value">P ∝ T</div>
+                    </div>
+                    <div class="property">
+                        <div class="property-label">Volumen</div>
+                        <div class="property-value">Fijo</div>
+                    </div>
+                </div>
+
+                <!-- BOTÓN ARREGLADO -->
+                <button class="btn-simulate" onclick="window.location.href='isocorico.html'">
+                    Iniciar Simulación
+                </button>
+            </div>
+
+            <!-- TARJETA ISOTÉRMICO -->
+            <div class="card">
+                <div class="card-icon isotermico">💉</div>
+                <h2 class="card-title">Proceso Isotérmico - Adiabatico </h2>
+                <p class="card-description">Temperatura constante - La jeringa comprime el gas manteniendo temperatura estable</p>
+                <div class="card-formula">T = constante</div>
+                <div class="card-properties">
+                    <div class="property">
+                        <div class="property-label">Relación</div>
+                        <div class="property-value">PV = cte</div>
+                    </div>
+                    <div class="property">
+                        <div class="property-label">Temperatura</div>
+                        <div class="property-value">Fija</div>
+                    </div>
+                </div>
+
+                <!-- BOTÓN ARREGLADO -->
+                <button class="btn-simulate" onclick="window.location.href='isotermico.html'">
+                    Iniciar Simulación
+                </button>
+            </div>
+
+        </div>
+
+        <footer>
+            <p>💡 Simulaciones interactivas de termodinámica básica</p>
+            <p style="font-size: 0.9em; margin-top: 10px; opacity: 0.7;">
+                Selecciona un proceso para explorar sus propiedades
+            </p>
+        </footer>
+    </div>
+
+</body>
+</html>

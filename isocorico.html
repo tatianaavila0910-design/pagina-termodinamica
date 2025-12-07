@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Olla Express — Proceso Isocórico T-P</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #f5e6d3 0%, #e8d4c0 100%);
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        .slider-label {
+            position: absolute;
+            left: 20px;
+            top: 120px;
+            font-size: 16px;
+            font-weight: 600;
+            color: #2c3e50;
+            z-index: 10;
+            background: rgba(255,255,255,0.7);
+            padding: 8px 12px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .slider-container {
+            position: absolute;
+            left: 50px;
+            top: 170px;
+            height: 450px;
+            width: 28px;
+            z-index: 10;
+        }
+        input[type="range"] {
+            position: absolute;
+            width: 450px;
+            height: 10px;
+            transform-origin: 0 0;
+            transform: rotate(-90deg) translateX(-450px);
+            -webkit-appearance: none;
+            appearance: none;
+            background: linear-gradient(to right, #1a0033, #4a0e4e 20%, #c0392b 40%, #e67e22 60%, #f39c12 80%, #f1c40f);
+            border-radius: 5px;
+            outline: none;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            background: white;
+            border: 3px solid #34495e;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 24px;
+            height: 24px;
+            background: white;
+            border: 3px solid #34495e;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        .download-btn {
+            position: absolute;
+            left: 140px;
+            top: 625px;
+            padding: 14px 28px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            z-index: 10;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+            transition: all 0.3s ease;
+        }
+        .download-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+        .download-btn:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+<a href="index.html" 
+   style="
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      padding: 6px 12px;
+      background: #667eea;
+      color: white;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 6px;
+      text-decoration: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      z-index: 999;
+   ">
+   ⬅ Menú
+</a>
+
+    <div class="slider-label">Temperatura [K]</div>
+    <div class="slider-container">
+        <input type="range" id="tempSlider" min="20" max="600" value="25" step="1">
+    </div>
+    <button class="download-btn" onclick="downloadCSV()">Descargar Datos CSV</button>
+    <canvas id="canvas" width="1200" height="720"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const slider = document.getElementById('tempSlider');
+
+        const pot = {
+            x: 800,
+            y: 200,
+            w: 340,
+            h: 280
+        };
+
+        const n = 1.2;
+        const R = 8.314;
+        const V = 0.02;
+
+        let temperature = 25;
+        let T_display = temperature + 273.15;
+        const T0 = 293.15;
+        let pressure = (n * R * T_display) / V;
+        let flameIntensity = 0.03;
+        let particleSpeed = 1.0;
+        let particles = [];
+
+        let W = 0;
+        let Q = 0;
+        let deltaU = 0;
+
+        const T_min = 293.15;
+        const T_max = 873.15;
+        const P_min = (n * R * T_min) / V;
+        const P_max = (n * R * T_max) / V;
+
+        const thermoWidth = 32;
+        const thermoHeight = 200;
+        const bulbRadius = 18;
+        const thermoX = 490;
+        const thermoY = 420;
+
+        function calculateThermodynamics() {
+            const Cv = (3/2) * R;
+            deltaU = n * Cv * (T_display - T0);
+            W = 0;
+            Q = deltaU;
+        }
+
+        function initParticles() {
+            particles = [];
+            const left = pot.x + 28;
+            const right = pot.x + pot.w - 28;
+            const top = pot.y + 36;
+            const bottom = pot.y + pot.h - 36;
+            
+            for (let i = 0; i < 70; i++) {
+                particles.push({
+                    x: left + 4 + Math.random() * (right - left - 8),
+                    y: top + 4 + Math.random() * (bottom - top - 8),
+                    vx: Math.random() * 2 - 1,
+                    vy: Math.random() * 2 - 1,
+                    r: 4.5 + Math.random() * 4
+                });
+            }
+        }
+
+        slider.addEventListener('input', (e) => {
+            temperature = parseInt(e.target.value);
+            T_display = temperature + 273.15;
+            pressure = (n * R * T_display) / V;
+            flameIntensity = Math.min(1.0, temperature / 600);
+            particleSpeed = Math.max(0.5, Math.sqrt(Math.max(1, temperature)) * 0.12);
+            calculateThermodynamics();
+        });
+
+        function updateParticles() {
+            const left = pot.x + 28;
+            const right = pot.x + pot.w - 28;
+            const top = pot.y + 36;
+            const bottom = pot.y + pot.h - 36;
+
+            particles.forEach(prt => {
+                prt.x += prt.vx * particleSpeed;
+                prt.y += prt.vy * particleSpeed;
+
+                if (prt.x - prt.r < left) {
+                    prt.x = left + prt.r;
+                    prt.vx = Math.abs(prt.vx) * (0.9 + Math.random() * 0.2);
+                }
+                if (prt.x + prt.r > right) {
+                    prt.x = right - prt.r;
+                    prt.vx = -Math.abs(prt.vx) * (0.9 + Math.random() * 0.2);
+                }
+                if (prt.y - prt.r < top) {
+                    prt.y = top + prt.r;
+                    prt.vy = Math.abs(prt.vy) * (0.9 + Math.random() * 0.2);
+                }
+                if (prt.y + prt.r > bottom) {
+                    prt.y = bottom - prt.r;
+                    prt.vy = -Math.abs(prt.vy) * (0.9 + Math.random() * 0.2);
+                }
+
+                prt.vx += Math.random() * 0.03 - 0.015;
+                prt.vy += Math.random() * 0.03 - 0.015;
+            });
+        }
+
+        function drawFlame() {
+            const cx = pot.x + pot.w / 2;
+            const baseY = pot.y + pot.h + 10;
+            const f = flameIntensity;
+            const width = pot.w * 0.6 * f + 40;
+            const height = 25 + 15 * f;
+
+            const grad = ctx.createRadialGradient(cx, baseY, 0, cx, baseY, width / 2);
+            grad.addColorStop(0, 'rgba(255, 240, 100, 0.9)');
+            grad.addColorStop(0.4, 'rgba(255, 180, 50, 0.8)');
+            grad.addColorStop(0.7, 'rgba(255, 100, 0, 0.6)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.ellipse(cx, baseY, width / 2, height / 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawPotBody() {
+            for (let i = 0; i < 10; i++) {
+                const shade = 120 + i * 8;
+                const y = pot.y + i * 2;
+                const h = pot.h - i * 4;
+                ctx.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
+                roundRect(ctx, pot.x, y, pot.w, h, 36);
+            }
+
+            ctx.fillStyle = 'rgb(215, 215, 215)';
+            ctx.strokeStyle = 'rgb(60, 60, 60)';
+            ctx.lineWidth = 3;
+            roundRect(ctx, pot.x, pot.y, pot.w, 42, 22, true);
+        }
+
+        function drawPotLid() {
+            ctx.fillStyle = 'rgb(170, 170, 170)';
+            ctx.beginPath();
+            ctx.ellipse(pot.x + pot.w / 2, pot.y + 12, pot.w / 2, 42, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgb(70, 70, 70)';
+            ctx.beginPath();
+            ctx.ellipse(pot.x + pot.w / 2, pot.y - 8, 18, 14, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawBurner() {
+            const bx = pot.x + pot.w / 2 - 110;
+            const by = pot.y + pot.h - 10;
+
+            ctx.fillStyle = 'rgb(40, 40, 40)';
+            ctx.beginPath();
+            ctx.ellipse(bx + 110, by + 22.5, 110, 22.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgb(80, 80, 80)';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.ellipse(bx + 110, by + 23.5, 95, 15.5, 0, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        function drawParticles() {
+            particles.forEach(prt => {
+                const tnorm = Math.min(1, Math.max(0, (temperature - 20) / 580));
+                const r = Math.floor(70 + 180 * tnorm);
+                const g = Math.floor(140 - 40 * tnorm);
+                const b = Math.floor(220 - 120 * tnorm);
+
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.5)`;
+                ctx.beginPath();
+                ctx.arc(prt.x, prt.y, prt.r, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = `rgba(${Math.min(255, r + 30)}, ${Math.min(255, g + 70)}, ${Math.floor(b / 2)}, 0.9)`;
+                ctx.beginPath();
+                ctx.arc(prt.x, prt.y, prt.r / 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawArrow(x1, y1, x2, y2, color, lineWidth) {
+            const headLength = 10;
+            const angle = Math.atan2(y2 - y1, x2 - x1);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lineWidth;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - headLength * Math.cos(angle - Math.PI / 6), y2 - headLength * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(x2 - headLength * Math.cos(angle + Math.PI / 6), y2 - headLength * Math.sin(angle + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawHeatTransferArrows() {
+            const arrowLength = 60;
+            const arrowSpacing = 40;
+            const startX = thermoX + thermoWidth + 10;
+            const centerY = thermoY + thermoHeight / 2;
+            
+            const boxW = 200;
+            const boxH = 140;
+            const boxX = thermoX + thermoWidth + 10;
+            const boxY = thermoY + 20;
+            
+            const isHeating = T_display > T0;
+            const isCooling = T_display < T0;
+            
+            if (isHeating) {
+                for (let i = 0; i < 3; i++) {
+                    const y = centerY - arrowSpacing + i * arrowSpacing;
+                    drawArrow(startX + arrowLength - 20, y, startX, y, 'rgb(255, 100, 50)', 3);
+                }
+            } else if (isCooling) {
+                for (let i = 0; i < 3; i++) {
+                    const y = centerY - arrowSpacing + i * arrowSpacing;
+                    drawArrow(startX, y, startX + arrowLength - 20, y, 'rgb(80, 150, 255)', 3);
+                }
+            }
+            
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.1)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 3;
+            
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
+            ctx.strokeStyle = isHeating ? 'rgb(200, 40, 40)' : isCooling ? 'rgb(40, 100, 200)' : 'rgb(100, 100, 100)';
+            ctx.lineWidth = 3;
+            roundRect(ctx, boxX, boxY, boxW, boxH, 10, true);
+            
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 0;
+            
+            if (isHeating) {
+                ctx.fillStyle = 'rgb(200, 40, 40)';
+                ctx.font = 'bold 13px Arial';
+                ctx.fillText('CALENTAMIENTO', boxX + 12, boxY + 24);
+                
+                ctx.fillStyle = 'rgb(60, 60, 60)';
+                ctx.font = '11px Arial';
+                ctx.fillText('V constante (recipiente', boxX + 12, boxY + 46);
+                ctx.fillText('cerrado)', boxX + 12, boxY + 62);
+                ctx.fillText('W = 0 (sin trabajo)', boxX + 12, boxY + 80);
+                ctx.fillText('Q > 0 (calor ENTRA)', boxX + 12, boxY + 98);
+                
+                ctx.fillStyle = 'rgb(200, 40, 40)';
+                ctx.font = 'bold 11px Arial';
+                ctx.fillText('→ ΔU = Q (todo a E.int)', boxX + 12, boxY + 120);
+                
+            } else if (isCooling) {
+                ctx.fillStyle = 'rgb(40, 100, 200)';
+                ctx.font = 'bold 13px Arial';
+                ctx.fillText('ENFRIAMIENTO', boxX + 12, boxY + 24);
+                
+                ctx.fillStyle = 'rgb(60, 60, 60)';
+                ctx.font = '11px Arial';
+                ctx.fillText('V constante (recipiente', boxX + 12, boxY + 46);
+                ctx.fillText('cerrado)', boxX + 12, boxY + 62);
+                ctx.fillText('W = 0 (sin trabajo)', boxX + 12, boxY + 80);
+                ctx.fillText('Q < 0 (calor SALE)', boxX + 12, boxY + 98);
+                
+                ctx.fillStyle = 'rgb(40, 100, 200)';
+                ctx.font = 'bold 11px Arial';
+                ctx.fillText('→ ΔU = Q (pierde E.int)', boxX + 12, boxY + 120);
+            } else {
+                ctx.fillStyle = 'rgb(100, 100, 100)';
+                ctx.font = 'bold 13px Arial';
+                ctx.fillText('EQUILIBRIO', boxX + 12, boxY + 24);
+                
+                ctx.fillStyle = 'rgb(60, 60, 60)';
+                ctx.font = '11px Arial';
+                ctx.fillText('T = T₀ (estado inicial)', boxX + 12, boxY + 50);
+                ctx.fillText('Sin intercambio', boxX + 12, boxY + 80);
+                ctx.fillText('de energía', boxX + 12, boxY + 105);
+            }
+        }
+
+        function drawThermometer() {
+            ctx.fillStyle = 'rgb(230, 230, 230)';
+            ctx.strokeStyle = 'rgb(50, 50, 50)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, thermoX, thermoY, thermoWidth, thermoHeight, 14, true);
+
+            const bulbCenterX = thermoX + thermoWidth / 2;
+            const bulbCenterY = thermoY + thermoHeight + bulbRadius;
+            
+            ctx.fillStyle = 'rgb(255, 0, 0)';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(bulbCenterX, bulbCenterY, bulbRadius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            const factor = (T_display - T_min) / (T_max - T_min);
+            const fillHeight = thermoHeight * factor;
+            const fillY = thermoY + thermoHeight - fillHeight;
+            const color = `rgb(255, ${Math.floor(255 * (1 - factor))}, 0)`;
+            
+            ctx.fillStyle = color;
+            roundRect(ctx, thermoX + 6, fillY, thermoWidth - 12, fillHeight, 10);
+
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 1.5;
+            ctx.fillStyle = 'black';
+            ctx.font = '9px Arial';
+
+            const numMarks = 5;
+            for (let i = 0; i < numMarks; i++) {
+                const tVal = Math.floor(T_min + i * (T_max - T_min) / (numMarks - 1));
+                const y = thermoY + thermoHeight - ((tVal - T_min) / (T_max - T_min)) * thermoHeight;
+                
+                ctx.beginPath();
+                ctx.moveTo(thermoX - 4, y);
+                ctx.lineTo(thermoX, y);
+                ctx.stroke();
+                
+                ctx.fillText(`${tVal}K`, thermoX - 38, y + 3);
+            }
+            
+            drawHeatTransferArrows();
+        }
+
+        function drawTPGraph() {
+            const graphW = 520;
+            const graphH = 360;
+            const graphX = 140;
+            const graphY = 20;
+            const margin = 60;
+
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
+            ctx.shadowBlur = 20;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 5;
+
+            const bgGrad = ctx.createLinearGradient(graphX, graphY, graphX, graphY + graphH);
+            bgGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            bgGrad.addColorStop(1, 'rgba(250, 250, 255, 0.98)');
+            ctx.fillStyle = bgGrad;
+            ctx.strokeStyle = 'rgba(102, 126, 234, 0.3)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, graphX, graphY, graphW, graphH, 16, true);
+
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('Gráfica P vs T (Isocórico)', graphX + graphW/2, graphY + 25);
+
+            const ax_x0 = graphX + margin;
+            const ax_y0 = graphY + graphH - margin;
+            const ax_x1 = graphX + graphW - 20;
+            const ax_y1 = graphY + 45;
+
+            ctx.strokeStyle = 'rgba(200, 200, 220, 0.3)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 5; i++) {
+                const x = ax_x0 + (i / 5) * (ax_x1 - ax_x0);
+                ctx.beginPath();
+                ctx.moveTo(x, ax_y1);
+                ctx.lineTo(x, ax_y0);
+                ctx.stroke();
+
+                const y = ax_y1 + (i / 5) * (ax_y0 - ax_y1);
+                ctx.beginPath();
+                ctx.moveTo(ax_x0, y);
+                ctx.lineTo(ax_x1, y);
+                ctx.stroke();
+            }
+
+            ctx.strokeStyle = '#34495e';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(ax_x0, ax_y0);
+            ctx.lineTo(ax_x1, ax_y0);
+            ctx.moveTo(ax_x0, ax_y0);
+            ctx.lineTo(ax_x0, ax_y1);
+            ctx.stroke();
+
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 12px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('T (K)', graphX + graphW / 2, graphY + graphH - 10);
+            
+            ctx.save();
+            ctx.translate(graphX + 15, graphY + graphH / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillText('P (kPa)', 0, 0);
+            ctx.restore();
+
+            ctx.font = '10px Arial';
+            ctx.fillStyle = '#7f8c8d';
+            const T_labels = [T_min, T_min + (T_max - T_min) / 4, T_min + (T_max - T_min) / 2, 
+                             T_min + 3 * (T_max - T_min) / 4, T_max];
+            T_labels.forEach(T => {
+                const x = ax_x0 + (T - T_min) / (T_max - T_min) * (ax_x1 - ax_x0);
+                const y = ax_y0;
+                ctx.strokeStyle = '#34495e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x, y + 6);
+                ctx.stroke();
+                ctx.fillText(Math.round(T).toString(), x, y + 20);
+            });
+
+            const P_range = P_max - P_min;
+            const P_labels = [P_min, P_min + P_range / 4, P_min + P_range / 2, 
+                             P_min + 3 * P_range / 4, P_max];
+            ctx.textAlign = 'right';
+            P_labels.forEach(P_val => {
+                const y = ax_y0 - (P_val - P_min) / P_range * (ax_y0 - ax_y1);
+                ctx.strokeStyle = '#34495e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(ax_x0 - 5, y);
+                ctx.lineTo(ax_x0, y);
+                ctx.stroke();
+                ctx.fillText(Math.round(P_val / 1e3).toString(), ax_x0 - 10, y + 4);
+            });
+
+            const gradient = ctx.createLinearGradient(ax_x0, 0, ax_x1, 0);
+            gradient.addColorStop(0, '#3498db');
+            gradient.addColorStop(0.5, '#9b59b6');
+            gradient.addColorStop(1, '#e74c3c');
+            
+            ctx.strokeStyle = gradient;
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            let firstPoint = true;
+            for (let i = 0; i <= 300; i++) {
+                const T = T_min + (T_max - T_min) * i / 300;
+                if (T > T_display) break;
+                const P = (n * R * T) / V;
+                const x = ax_x0 + (T - T_min) / (T_max - T_min) * (ax_x1 - ax_x0);
+                const y = ax_y0 - (P - P_min) / P_range * (ax_y0 - ax_y1);
+                if (firstPoint) {
+                    ctx.moveTo(x, y);
+                    firstPoint = false;
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.stroke();
+
+            const P_now = pressure;
+            const x_now = ax_x0 + (T_display - T_min) / (T_max - T_min) * (ax_x1 - ax_x0);
+            const y_now = ax_y0 - (P_now - P_min) / P_range * (ax_y0 - ax_y1);
+            
+            ctx.shadowColor = 'rgba(102, 126, 234, 0.5)';
+            ctx.shadowBlur = 12;
+            ctx.fillStyle = '#667eea';
+            ctx.beginPath();
+            ctx.arc(x_now, y_now, 7, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(x_now, y_now, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+            ctx.strokeStyle = '#667eea';
+            ctx.lineWidth = 2;
+            roundRect(ctx, x_now + 10, y_now - 28, 105, 40, 8, true);
+
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 10px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText(`T = ${Math.floor(T_display)} K`, x_now + 16, y_now - 13);
+            ctx.fillText(`P = ${(P_now / 1e3).toFixed(1)} kPa`, x_now + 16, y_now + 2);
+        }
+
+        function drawDataPanel() {
+            const panelWidth = 300;
+            const panelHeight = 210;
+            const x = 140;
+            const y = 400;
+
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
+            ctx.shadowBlur = 20;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 5;
+
+            const panelGrad = ctx.createLinearGradient(x, y, x, y + panelHeight);
+            panelGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            panelGrad.addColorStop(1, 'rgba(250, 250, 255, 0.98)');
+            ctx.fillStyle = panelGrad;
+            ctx.strokeStyle = 'rgba(102, 126, 234, 0.3)';
+            ctx.lineWidth = 2;
+            roundRect(ctx, x, y, panelWidth, panelHeight, 16, true);
+
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText('Parámetros del Sistema', x + 20, y + 30);
+
+            ctx.strokeStyle = 'rgba(102, 126, 234, 0.2)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x + 20, y + 40);
+            ctx.lineTo(x + panelWidth - 20, y + 40);
+            ctx.stroke();
+
+            const params = [
+                { label: 'Temperatura', value: `${T_display.toFixed(1)} K`, color: '#e74c3c' },
+                { label: 'Presión', value: `${(pressure / 1e3).toFixed(1)} kPa`, color: '#3498db' },
+                { label: 'Volumen', value: `${V.toFixed(3)} m³`, color: '#9b59b6' },
+                { label: 'Moles', value: `${n.toFixed(2)} mol`, color: '#27ae60' },
+                { label: 'Trabajo', value: `${W.toFixed(3)} J`, color: '#f39c12' },
+                { label: 'Calor', value: `${Q.toFixed(2)} J`, color: Q > 0 ? '#e74c3c' : Q < 0 ? '#3498db' : '#95a5a6' },
+                { label: 'E. Interna', value: `${deltaU.toFixed(2)} J`, color: deltaU > 0 ? '#e74c3c' : deltaU < 0 ? '#3498db' : '#95a5a6' }
+            ];
+
+            params.forEach((param, i) => {
+                const yPos = y + 65 + i * 22;
+                
+                ctx.fillStyle = '#7f8c8d';
+                ctx.font = '13px Arial';
+                ctx.fillText(param.label, x + 20, yPos);
+                
+                ctx.fillStyle = param.color;
+                ctx.font = 'bold 13px Arial';
+                ctx.textAlign = 'right';
+                ctx.fillText(param.value, x + panelWidth - 20, yPos);
+                ctx.textAlign = 'left';
+            });
+        }
+
+        function roundRect(ctx, x, y, w, h, r, stroke = false) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.arcTo(x + w, y, x + w, y + r, r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+            ctx.lineTo(x + r, y + h);
+            ctx.arcTo(x, y + h, x, y + h - r, r);
+            ctx.lineTo(x, y + r);
+            ctx.arcTo(x, y, x + r, y, r);
+            ctx.closePath();
+            ctx.fill();
+            if (stroke) ctx.stroke();
+        }
+
+        function downloadCSV() {
+            const csvData = [];
+            csvData.push(['Proceso', 'Isocórico (V constante)']);
+            csvData.push(['Temperatura (K)', 'Presión (kPa)', 'Volumen (m³)', 'Moles (mol)', 'Trabajo (J)', 'Calor (J)', 'ΔU (J)']);
+            
+            const Cv = (3/2) * R;
+            for (let temp = T_min; temp <= T_max; temp += 5) {
+                const press = (n * R * temp) / V;
+                const du = n * Cv * (temp - T0);
+                const work = 0;
+                const heat = du;
+                
+                csvData.push([
+                    temp.toFixed(2),
+                    (press / 1e3).toFixed(4),
+                    V.toFixed(6),
+                    n.toFixed(4),
+                    work.toFixed(6),
+                    heat.toFixed(4),
+                    du.toFixed(4)
+                ]);
+            }
+            
+            let csvContent = csvData.map(row => row.join(',')).join('\n');
+            
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            
+            link.setAttribute('href', url);
+            link.setAttribute('download', 'proceso_isocorico_datos.csv');
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            grad.addColorStop(0, '#f5e6d3');
+            grad.addColorStop(1, '#e8d4c0');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const counterY = pot.y + pot.h * 0.55;
+            const counterGrad = ctx.createLinearGradient(0, counterY, 0, canvas.height);
+            counterGrad.addColorStop(0, 'rgba(220, 180, 140, 0.5)');
+            counterGrad.addColorStop(1, 'rgba(180, 140, 100, 0.7)');
+            ctx.fillStyle = counterGrad;
+            ctx.fillRect(0, counterY, canvas.width, canvas.height - counterY);
+
+            drawTPGraph();
+            drawDataPanel();
+            drawThermometer();
+            drawBurner();
+            drawFlame();
+            drawPotBody();
+            drawParticles();
+            drawPotLid();
+        }
+
+        initParticles();
+        calculateThermodynamics();
+        
+        function animate() {
+            updateParticles();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
